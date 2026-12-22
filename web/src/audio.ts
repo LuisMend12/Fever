@@ -2,7 +2,7 @@
 // it into the worklet.
 
 import workletUrl from "worklet:./worklet/processor.ts";
-import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from "./messages";
+import { PROCESSOR_NAME, type DrumId, type FromWorklet, type ToWorklet } from "./messages";
 
 const wasmUrl = new URL(
   "../../engine/target/wasm32-unknown-unknown/release/fever_engine.wasm",
@@ -10,7 +10,7 @@ const wasmUrl = new URL(
 );
 
 export interface AudioEngine {
-  triggerKick(): void;
+  trigger(drum: DrumId): void;
 }
 
 /**
@@ -41,7 +41,7 @@ export async function startAudioEngine(): Promise<AudioEngine> {
     await loadIntoWorklet(node, module);
 
     const send = (message: ToWorklet) => node.port.postMessage(message);
-    return { triggerKick: () => send({ type: "trigger" }) };
+    return { trigger: (drum) => send({ type: "trigger", drum }) };
   } catch (error) {
     await context.close();
     throw error;

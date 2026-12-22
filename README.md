@@ -17,20 +17,20 @@ An open-source digital audio workstation (DAW) that runs in the browser. Fever u
 
 ## Roadmap
 
-Features are built in this order, since each step depends on the ones before it:
+Features are built in this order. The first goal is a playable beat, so the drums, clock and step sequencer come before the guitar ([#12](https://github.com/LuisMend12/Fever/issues/12)).
 
-| Step | Feature | Issue |
-|---|---|---|
-| 0 | Decide build tooling and first sound | [#1](https://github.com/LuisMend12/Fever/issues/1) |
-| 1 | Project scaffold + first sound | [#2](https://github.com/LuisMend12/Fever/issues/2) |
-| — | Collect CC0 samples | [#3](https://github.com/LuisMend12/Fever/issues/3) |
-| 2 | Instruments: guitar and drums | [#4](https://github.com/LuisMend12/Fever/issues/4) |
-| 3 | Transport and clock | [#5](https://github.com/LuisMend12/Fever/issues/5) |
-| 4 | Step sequencer | [#6](https://github.com/LuisMend12/Fever/issues/6) |
-| 5 | Piano roll | [#7](https://github.com/LuisMend12/Fever/issues/7) |
-| 6 | Playlist / arrangement | [#8](https://github.com/LuisMend12/Fever/issues/8) |
-| 7 | Mixer and effects | [#9](https://github.com/LuisMend12/Fever/issues/9) |
-| 8 | Save / load projects | [#10](https://github.com/LuisMend12/Fever/issues/10) |
+| Step | Feature | Issue | Status |
+|---|---|---|---|
+| 0 | Decide build tooling and first sound | [#1](https://github.com/LuisMend12/Fever/issues/1) | Done |
+| 1 | Project scaffold + first sound (kick) | [#2](https://github.com/LuisMend12/Fever/issues/2) | Done |
+| 2 | Drums: voice pool, snare, hi-hat | [#4](https://github.com/LuisMend12/Fever/issues/4) | Next |
+| 3 | Transport and clock | [#5](https://github.com/LuisMend12/Fever/issues/5) | |
+| 4 | Step sequencer, which gives the **first beat** | [#6](https://github.com/LuisMend12/Fever/issues/6) | |
+| 5 | Guitar + sample-based instruments | [#4](https://github.com/LuisMend12/Fever/issues/4), [#3](https://github.com/LuisMend12/Fever/issues/3) | |
+| 6 | Piano roll | [#7](https://github.com/LuisMend12/Fever/issues/7) | |
+| 7 | Playlist / arrangement | [#8](https://github.com/LuisMend12/Fever/issues/8) | |
+| 8 | Mixer and effects | [#9](https://github.com/LuisMend12/Fever/issues/9) | |
+| 9 | Save / load projects | [#10](https://github.com/LuisMend12/Fever/issues/10) | |
 
 ## Architecture (planned)
 
@@ -56,7 +56,15 @@ Decided in [#1](https://github.com/LuisMend12/Fever/issues/1). Still open: where
 
 ## Getting started
 
-Right now Fever plays one synthesized kick drum: press **Space** or click the **Kick** pad.
+Right now Fever is a three-piece synthesized drum kit:
+
+| Drum | Key | Pad |
+|---|---|---|
+| Kick | **Space** | Kick |
+| Snare | **S** | Snare |
+| Hi-hat | **H** | Hi-hat |
+
+Hits overlap naturally (up to 8 at once per drum).
 
 ### Prerequisites
 
@@ -76,7 +84,7 @@ npm install
 npm run dev      # builds the Rust engine, then serves the app at http://localhost:1234
 ```
 
-The first Space press or pad click starts audio. Browsers don't allow sound before a user gesture.
+The first key press or pad click starts audio. Browsers don't allow sound before a user gesture.
 
 ### Other commands
 
@@ -93,14 +101,18 @@ The first Space press or pad click starts audio. Browsers don't allow sound befo
 
 ```
 engine/            Rust audio engine (compiled to WebAssembly)
-  src/lib.rs       exported functions: init, trigger_kick, render, output_ptr, block_size
-  src/kick.rs      the kick drum synth + its tests
+  src/lib.rs       exports (init, trigger(drum), render, output_ptr, block_size), drum ids, mixing
+  src/voice.rs     Voice trait + generic VoicePool (8 voices, steal oldest with a short fade)
+  src/dsp.rs       shared helpers: decay coefficient, sample-rate check, noise
+  src/kick.rs      kick drum voice + tests
+  src/snare.rs     snare voice + tests
+  src/hihat.rs     closed hi-hat voice + tests
 web/
   index.html
   src/audio.ts     creates the AudioContext, compiles the .wasm, loads the worklet
   src/worklet/     AudioWorkletProcessor that runs the engine on the audio thread
-  src/messages.ts  message types shared by the UI and the worklet
-  src/App.tsx      Solid UI: Space key + Kick pad
+  src/messages.ts  message types + DRUM ids shared by the UI and the worklet
+  src/App.tsx      Solid UI: drum pads + Space/S/H keys
 ```
 
 ## Contributing

@@ -1,14 +1,29 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { startAudioEngine, type AudioEngine } from "./audio";
+import { DRUM, type DrumId } from "./messages";
 
 type Status = "idle" | "starting" | "ready" | "error";
 
-const KICK_KEY = "Space";
+interface PadSpec {
+  drum: DrumId;
+  label: string;
+  /** `KeyboardEvent.code` that plays this pad. */
+  keyCode: string;
+  keyLabel: string;
+}
+
+const PADS: readonly PadSpec[] = [
+  { drum: DRUM.kick, label: "Kick", keyCode: "Space", keyLabel: "Space" },
+  { drum: DRUM.snare, label: "Snare", keyCode: "KeyS", keyLabel: "S" },
+  { drum: DRUM.hihat, label: "Hi-hat", keyCode: "KeyH", keyLabel: "H" },
+];
+
+const FLASH_MS = 120;
 
 export function App() {
   const [status, setStatus] = createSignal<Status>("idle");
   const [errorMessage, setErrorMessage] = createSignal("");
-  const [hit, setHit] = createSignal(false);
+  const [litPads, setLitPads] = createSignal<ReadonlySet<DrumId>>(new Set());
 
   // Started on the first key press or pad click, then reused.
   let engine: Promise<AudioEngine> | null = null;
@@ -32,31 +47,45 @@ export function App() {
     return engine;
   };
 
-  const playKick = () => {
-    flashPad();
-    // A failure is already shown in the UI by getEngine.
-    getEngine().then((started) => started.triggerKick(), () => {});
+  const flashTimers = new Map<DrumId, number>();
+  const flashPad = (drum: DrumId) => {
+    setLitPads((lit) => new Set(lit).add(drum));
+    clearTimeout(flashTimers.get(drum));
+    flashTimers.set(
+      drum,
+      window.setTimeout(() => {
+        setLitPads((lit) => {
+          const next = new Set(lit);
+          next.delete(drum);
+          return next;
+        });
+      }, FLASH_MS),
+    );
   };
 
-  let flashTimer: number | undefined;
-  const flashPad = () => {
-    setHit(true);
-    clearTimeout(flashTimer);
-    flashTimer = window.setTimeout(() => setHit(false), 120);
+  const play = (drum: DrumId) => {
+    flashPad(drum);
+    // A failure is already shown in the UI by getEngine.
+    getEngine().then((started) => started.trigger(drum), () => {});
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.code !== KICK_KEY || event.repeat) {
+    // Leave browser shortcuts like Ctrl+S alone, and ignore key auto-repeat.
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const pad = PADS.find((p) => p.keyCode === event.code);
+    if (!pad) {
       return;
     }
     event.preventDefault(); // Stop Space from scrolling the page.
-    playKick();
+    play(pad.drum);
   };
 
   onMount(() => window.addEventListener("keydown", onKeyDown));
   onCleanup(() => {
     window.removeEventListener("keydown", onKeyDown);
-    clearTimeout(flashTimer);
+    flashTimers.forEach((timer) => clearTimeout(timer));
   });
 
   return (
@@ -68,18 +97,22 @@ export function App() {
         </p>
       </header>
 
-      <section class="pads">
-        {/* pointerdown instead of click: drums should sound on press, not on release. */}
-        <button
-          type="button"
-          class="pad"
-          classList={{ hit: hit() }}
-          onPointerDown={playKick}
-          aria-label="Kick (Space)"
-        >
-          Kick
-          <span class="key">Space</span>
-        </button>
+      <section class="pads" aria-label="Drum pads">
+        <For each={PADS}>
+          {(pad) => (
+            // pointerdown instead of click: drums should sound on press, not on release.
+            <button
+              type="button"
+              class="pad"
+              classList={{ hit: litPads().has(pad.drum) }}
+              onPointerDown={() => play(pad.drum)}
+              aria-label={`${pad.label} (${pad.keyLabel})`}
+            >
+              {pad.label}
+              <span class="key">{pad.keyLabel}</span>
+            </button>
+          )}
+        </For>
       </section>
 
       <Show when={status() === "error"}>
@@ -94,7 +127,7 @@ export function App() {
 function statusText(status: Status): string {
   switch (status) {
     case "idle":
-      return "Press Space or click the pad to start audio";
+      return "Press Space, S or H (or click a pad) to start audio";
     case "starting":
       return "Starting audio…";
     case "ready":
