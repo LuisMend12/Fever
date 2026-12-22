@@ -4,6 +4,7 @@
 //! - `init(sample_rate)` once, after the AudioWorklet instantiates the module
 //! - `trigger(drum)` when the UI sends a trigger message (see [`Drum`] for the numbers)
 //! - `play()`, `stop()`, `set_tempo(bpm)`, `set_metronome(on)` for the transport
+//! - `set_cell(drum, step, on)` when a step-grid cell changes
 //! - `render()` on every `process()` call, which fills the output buffer
 //! - `current_step()` after each render, so JS can show the playing step (-1 when stopped)
 //! - `output_ptr()` once, so JS can view the buffer as a `Float32Array`
@@ -12,6 +13,7 @@ mod click;
 mod dsp;
 mod hihat;
 mod kick;
+mod pattern;
 mod snare;
 mod transport;
 mod voice;
@@ -21,6 +23,7 @@ use std::cell::UnsafeCell;
 use click::Click;
 use hihat::HiHat;
 use kick::Kick;
+use pattern::Pattern;
 use snare::Snare;
 use transport::{STEPS_PER_BEAT, Transport};
 use voice::VoicePool;
@@ -41,6 +44,9 @@ pub enum Drum {
 }
 
 impl Drum {
+    pub const COUNT: usize = 3;
+    pub const ALL: [Self; Self::COUNT] = [Self::Kick, Self::Snare, Self::HiHat];
+
     /// `None` for a number that isn't a drum, so bad input from JS is ignored.
     pub fn from_id(id: u32) -> Option<Self> {
         match id {
@@ -59,6 +65,7 @@ struct Engine {
     transport: Transport,
     click: Click,
     metronome_on: bool,
+    pattern: Pattern,
     /// Mono output. JS copies it to both stereo channels.
     output: [f32; BLOCK_SIZE],
 }
@@ -72,6 +79,7 @@ impl Engine {
             transport: Transport::new(),
             click: Click::new(),
             metronome_on: true,
+            pattern: Pattern::new(),
             output: [0.0; BLOCK_SIZE],
         }
     }
@@ -84,11 +92,21 @@ impl Engine {
         self.click.set_sample_rate(sample_rate);
     }
 
-    /// Called for every step that starts. The step grid (#6) will trigger drums here.
+    /// Called on the exact sample each step starts: plays that step's drums and the click.
     fn on_step(&mut self, step: u32) {
+        for drum in Drum::ALL {
+            if self.pattern.is_on(drum, step) {
+                self.trigger(drum);
+            }
+        }
         if self.metronome_on && step.is_multiple_of(STEPS_PER_BEAT) {
             self.click.trigger(step == 0);
         }
+    }
+
+    /// Validates the raw numbers from JS, then sets one pattern cell.
+    fn set_cell(&mut self, drum: u32, step: u32, on: bool) -> bool {
+        Drum::from_id(drum).is_some_and(|drum| self.pattern.set(drum, step, on))
     }
 
     fn trigger(&mut self, drum: Drum) {
@@ -172,6 +190,14 @@ pub extern "C" fn set_tempo(bpm: f32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn set_metronome(on: u32) {
     engine().metronome_on = on != 0;
+}
+
+/// Turn one step-grid cell on (any non-zero `on`) or off. Returns 1 if accepted, 0 if the
+/// drum or step is out of range (then nothing changes). Works live while playing; a cell
+/// turned on for the step already playing sounds the next time around.
+#[unsafe(no_mangle)]
+pub extern "C" fn set_cell(drum: u32, step: u32, on: u32) -> u32 {
+    u32::from(engine().set_cell(drum, step, on != 0))
 }
 
 /// The step currently playing (0–15), or -1 when stopped.
@@ -268,6 +294,84 @@ mod tests {
         let mut engine = ready_engine();
         assert!(render_blocks(&mut engine, 400).iter().all(|&s| s == 0.0));
         assert_eq!(engine.transport.current_step(), None);
+    }
+
+    /// Playing with no metronome, so only pattern hits make sound.
+    fn playing_engine_without_click() -> Engine {
+        let mut engine = ready_engine();
+        engine.metronome_on = false;
+        engine.transport.play();
+        engine
+    }
+
+    /// Checks that a hit starts at sample `at`: silence before it, sound right after.
+    /// The kick's sine starts at phase 0, so its very first sample is 0.0 and the first
+    /// non-zero sample is `at + 1`.
+    fn assert_hit_starts_at(out: &[f32], at: usize, label: &str) {
+        assert!(
+            out[..at].iter().all(|&s| s == 0.0),
+            "{label}: sound before {at}"
+        );
+        let first = out.iter().position(|s| s.abs() > 1e-4);
+        assert!(
+            matches!(first, Some(i) if i == at || i == at + 1),
+            "{label}: first sound at {first:?}, expected {at}"
+        );
+    }
+
+    #[test]
+    fn pattern_cells_fire_on_their_exact_step_sample() {
+        // 120 BPM at 48 kHz: 6000 samples per step. Step 3 starts at sample 18000,
+        // which is in the middle of a 128-sample block.
+        for drum in Drum::ALL {
+            let mut engine = playing_engine_without_click();
+            assert!(engine.pattern.set(drum, 3, true));
+            let out = render_blocks(&mut engine, 20_000 / BLOCK_SIZE);
+            assert_hit_starts_at(&out, 18_000, &format!("{drum:?}"));
+        }
+    }
+
+    #[test]
+    fn empty_pattern_is_silent_while_playing() {
+        let mut engine = playing_engine_without_click();
+        assert!(render_blocks(&mut engine, 400).iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn cell_turned_off_stops_playing() {
+        let mut engine = playing_engine_without_click();
+        engine.pattern.set(Drum::Kick, 1, true);
+        engine.pattern.set(Drum::Kick, 1, false);
+        assert!(render_blocks(&mut engine, 400).iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn cell_set_for_the_playing_step_sounds_next_time_around() {
+        let mut engine = playing_engine_without_click();
+        render_blocks(&mut engine, 1); // step 0 has started
+        assert!(engine.pattern.set(Drum::Kick, 0, true));
+        // The rest of this bar stays silent...
+        let bar = 6000 * 16;
+        let rest = render_blocks(&mut engine, bar / BLOCK_SIZE - 1);
+        assert!(
+            rest.iter().all(|&s| s == 0.0),
+            "fired late in the same pass"
+        );
+        // ...and the kick lands on step 0 of the next bar (sample 96000).
+        let next = render_blocks(&mut engine, 2);
+        assert_hit_starts_at(&next, 0, "next bar");
+    }
+
+    #[test]
+    fn set_cell_validates_raw_input() {
+        // Uses a local engine, not the global one, because tests run on parallel threads.
+        let mut engine = ready_engine();
+        assert!(engine.set_cell(2, 15, true));
+        assert!(engine.pattern.is_on(Drum::HiHat, 15));
+        assert!(engine.set_cell(2, 15, false));
+        assert!(!engine.set_cell(3, 0, true), "unknown drum");
+        assert!(!engine.set_cell(0, 16, true), "step out of range");
+        assert_eq!(engine.pattern, Pattern::new());
     }
 
     #[test]

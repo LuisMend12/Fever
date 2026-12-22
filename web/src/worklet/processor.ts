@@ -12,6 +12,7 @@ interface EngineExports {
   stop(): void;
   set_tempo(bpm: number): number;
   set_metronome(on: number): void;
+  set_cell(drum: number, step: number, on: number): number;
   current_step(): number;
   render(): void;
   output_ptr(): number;
@@ -48,6 +49,9 @@ class FeverProcessor extends AudioWorkletProcessor {
         break;
       case "metronome":
         this.engine?.set_metronome(message.on ? 1 : 0);
+        break;
+      case "cell":
+        this.engine?.set_cell(message.drum, message.step, message.on ? 1 : 0);
         break;
     }
   }

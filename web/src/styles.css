@@ -172,3 +172,66 @@ header h1 {
   background: var(--accent);
   transform: scale(1.25);
 }
+
+/* Step sequencer: one row per drum, 16 cells, a gap after every beat. */
+.step-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  overflow-x: auto;
+}
+
+.grid-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.grid-label {
+  flex: 0 0 56px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.cell {
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #3a322c;
+  cursor: pointer;
+  transition: background-color 80ms, transform 80ms;
+}
+
+.cell.beat-start {
+  margin-left: 6px;
+  background: #4a3f37;
+}
+
+.cell:hover {
+  border-color: var(--muted);
+}
+
+.cell:focus-visible {
+  outline: 2px solid var(--accent-hit);
+  outline-offset: 2px;
+}
+
+.cell.on {
+  background: var(--accent);
+}
+
+/* The playing column: lighten off cells, flash on cells. */
+.cell.current {
+  border-color: var(--accent-hit);
+}
+
+.cell.on.current {
+  background: var(--accent-hit);
+  transform: scale(1.08);
+}

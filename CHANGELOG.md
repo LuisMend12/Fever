@@ -6,6 +6,13 @@ Each entry links to the issue it belongs to. Decisions and their reasons live in
 
 ## [Unreleased]
 
+### Added — step sequencer ([#6](https://github.com/LuisMend12/Fever/issues/6))
+- **Step grid** (`web/src/components/StepGrid.tsx`): one row each for kick, snare and hi-hat, 16 steps per bar, with beat groups and the playing column highlighted. Click a cell, or focus it and press Enter or Space, to toggle it (the drum keys are ignored while a cell or input has focus). **This is Fever's first playable beat.**
+- **The UI owns the pattern** (`web/src/pattern.ts`, immutable updates). The engine keeps a copy (`engine/src/pattern.rs`) and fires each step's drums on the step's **exact sample** inside `on_step`.
+- **Cell-by-cell updates, live:** each toggle sends one `cell` message (`{ drum, step, on }`) to the new `set_cell(drum, step, on)` export, which returns 1 if accepted and ignores out-of-range input. Cells set before audio starts are sent once at startup. A cell turned on for the step already playing sounds the next time around.
+- Codex review fixes: cells toggle on click, so the keyboard works and a cancelled press does nothing; the `set_cell` test uses a local engine instead of the shared global.
+- 45 Rust tests, including drum hits landing on step 3's exact sample (18000 at 120 BPM / 48 kHz, mid-block) and "next time around" for the playing step.
+
 ### Added — transport and clock ([#5](https://github.com/LuisMend12/Fever/issues/5))
 - **Play / Stop button, BPM field (40–300, default 120), metronome toggle**, and a row of **16 step dots** that lights the playing step.
 - **Sample-accurate clock in Rust** (`engine/src/transport.rs`), running inside the AudioWorklet. It counts samples in `f64`, 4 steps per beat and 16 steps per bar, looping. A step starts on its exact sample, even in the middle of a 128-sample block, and the leftover fraction carries over so it never drifts. Stop resets to step 0. Changing tempo keeps the position **as a fraction of the current step** (94% through stays 94% through), so even a jump from 40 to 300 BPM moves on smoothly instead of firing a burst of steps (found in Codex review).

@@ -24,7 +24,9 @@ export type ToWorklet =
   | { type: "play" }
   | { type: "stop" }
   | { type: "tempo"; bpm: number }
-  | { type: "metronome"; on: boolean };
+  | { type: "metronome"; on: boolean }
+  /** One step-grid cell changed (sent live, even while playing). */
+  | { type: "cell"; drum: DrumId; step: number; on: boolean };
 
 /** Worklet → main thread. `step` is the playing step (0–15), or -1 when stopped. */
 export type FromWorklet =
