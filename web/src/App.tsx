@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { startAudioEngine, type AudioEngine } from "./audio";
-import { DRUM, type DrumId } from "./messages";
+import { TransportBar } from "./components/TransportBar";
+import { DEFAULT_BPM, DRUM, type DrumId } from "./messages";
 
 type Status = "idle" | "starting" | "ready" | "error";
 
@@ -24,15 +25,27 @@ export function App() {
   const [status, setStatus] = createSignal<Status>("idle");
   const [errorMessage, setErrorMessage] = createSignal("");
   const [litPads, setLitPads] = createSignal<ReadonlySet<DrumId>>(new Set());
+  const [playing, setPlaying] = createSignal(false);
+  const [bpm, setBpm] = createSignal(DEFAULT_BPM);
+  const [metronome, setMetronome] = createSignal(true);
+  const [currentStep, setCurrentStep] = createSignal(-1);
 
-  // Started on the first key press or pad click, then reused.
+  // Started on the first key press or click, then reused.
   let engine: Promise<AudioEngine> | null = null;
+  /** Runs `action` once the engine is ready. Errors are already shown by getEngine. */
+  const withEngine = (action: (started: AudioEngine) => void) => {
+    getEngine().then(action, () => {});
+  };
 
   const getEngine = (): Promise<AudioEngine> => {
     if (!engine) {
       setStatus("starting");
       engine = startAudioEngine().then(
         (started) => {
+          // Send settings the user may have changed before audio started.
+          started.setTempo(bpm());
+          started.setMetronome(metronome());
+          started.onStep(setCurrentStep);
           setStatus("ready");
           return started;
         },
@@ -65,8 +78,26 @@ export function App() {
 
   const play = (drum: DrumId) => {
     flashPad(drum);
-    // A failure is already shown in the UI by getEngine.
-    getEngine().then((started) => started.trigger(drum), () => {});
+    withEngine((started) => started.trigger(drum));
+  };
+
+  const togglePlay = () => {
+    const shouldPlay = !playing();
+    setPlaying(shouldPlay);
+    getEngine().then(
+      (started) => (shouldPlay ? started.play() : started.stop()),
+      () => setPlaying(false), // Startup failed, so nothing is playing.
+    );
+  };
+
+  const changeBpm = (next: number) => {
+    setBpm(next);
+    engine?.then((started) => started.setTempo(next), () => {});
+  };
+
+  const changeMetronome = (on: boolean) => {
+    setMetronome(on);
+    engine?.then((started) => started.setMetronome(on), () => {});
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -96,6 +127,16 @@ export function App() {
           {statusText(status())}
         </p>
       </header>
+
+      <TransportBar
+        playing={playing()}
+        bpm={bpm()}
+        metronome={metronome()}
+        currentStep={currentStep()}
+        onTogglePlay={togglePlay}
+        onBpmChange={changeBpm}
+        onMetronomeChange={changeMetronome}
+      />
 
       <section class="pads" aria-label="Drum pads">
         <For each={PADS}>

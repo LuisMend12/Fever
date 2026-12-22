@@ -11,6 +11,13 @@ const wasmUrl = new URL(
 
 export interface AudioEngine {
   trigger(drum: DrumId): void;
+  play(): void;
+  stop(): void;
+  /** Ignored by the engine outside MIN_BPM–MAX_BPM. */
+  setTempo(bpm: number): void;
+  setMetronome(on: boolean): void;
+  /** Called with the playing step (0–15) whenever it changes, or -1 when stopped. */
+  onStep(listener: (step: number) => void): void;
 }
 
 /**
@@ -40,8 +47,24 @@ export async function startAudioEngine(): Promise<AudioEngine> {
     }
     await loadIntoWorklet(node, module);
 
+    let stepListener: (step: number) => void = () => {};
+    node.port.onmessage = (event: MessageEvent<FromWorklet>) => {
+      if (event.data.type === "step") {
+        stepListener(event.data.step);
+      }
+    };
+
     const send = (message: ToWorklet) => node.port.postMessage(message);
-    return { trigger: (drum) => send({ type: "trigger", drum }) };
+    return {
+      trigger: (drum) => send({ type: "trigger", drum }),
+      play: () => send({ type: "play" }),
+      stop: () => send({ type: "stop" }),
+      setTempo: (bpm) => send({ type: "tempo", bpm }),
+      setMetronome: (on) => send({ type: "metronome", on }),
+      onStep: (listener) => {
+        stepListener = listener;
+      },
+    };
   } catch (error) {
     await context.close();
     throw error;
@@ -74,7 +97,7 @@ function loadIntoWorklet(node: AudioWorkletNode, module: WebAssembly.Module): Pr
       if (reply.type === "ready") {
         clearTimeout(timer);
         resolve();
-      } else {
+      } else if (reply.type === "error") {
         fail(reply.message);
       }
     };

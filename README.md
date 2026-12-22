@@ -23,9 +23,9 @@ Features are built in this order. The first goal is a playable beat, so the drum
 |---|---|---|---|
 | 0 | Decide build tooling and first sound | [#1](https://github.com/LuisMend12/Fever/issues/1) | Done |
 | 1 | Project scaffold + first sound (kick) | [#2](https://github.com/LuisMend12/Fever/issues/2) | Done |
-| 2 | Drums: voice pool, snare, hi-hat | [#4](https://github.com/LuisMend12/Fever/issues/4) | Next |
-| 3 | Transport and clock | [#5](https://github.com/LuisMend12/Fever/issues/5) | |
-| 4 | Step sequencer, which gives the **first beat** | [#6](https://github.com/LuisMend12/Fever/issues/6) | |
+| 2 | Drums: voice pool, snare, hi-hat | [#4](https://github.com/LuisMend12/Fever/issues/4) | Done |
+| 3 | Transport and clock | [#5](https://github.com/LuisMend12/Fever/issues/5) | Done |
+| 4 | Step sequencer, which gives the **first beat** | [#6](https://github.com/LuisMend12/Fever/issues/6) | Next |
 | 5 | Guitar + sample-based instruments | [#4](https://github.com/LuisMend12/Fever/issues/4), [#3](https://github.com/LuisMend12/Fever/issues/3) | |
 | 6 | Piano roll | [#7](https://github.com/LuisMend12/Fever/issues/7) | |
 | 7 | Playlist / arrangement | [#8](https://github.com/LuisMend12/Fever/issues/8) | |
@@ -66,6 +66,8 @@ Right now Fever is a three-piece synthesized drum kit:
 
 Hits overlap naturally (up to 8 at once per drum).
 
+The transport bar has **Play/Stop**, a **BPM** field (40–300), a **metronome** toggle, and 16 dots that show the playing step. The step grid for programming beats comes next ([#6](https://github.com/LuisMend12/Fever/issues/6)).
+
 ### Prerequisites
 
 - [Rust](https://www.rust-lang.org/tools/install) (stable), plus the WebAssembly target:
@@ -101,7 +103,10 @@ The first key press or pad click starts audio. Browsers don't allow sound before
 
 ```
 engine/            Rust audio engine (compiled to WebAssembly)
-  src/lib.rs       exports (init, trigger(drum), render, output_ptr, block_size), drum ids, mixing
+  src/lib.rs       exports (init, trigger, play, stop, set_tempo, set_metronome, current_step,
+                   render, output_ptr, block_size), drum ids, mixing
+  src/transport.rs sample-accurate step clock (play/stop/tempo, 16 steps per bar)
+  src/click.rs     metronome click
   src/voice.rs     Voice trait + generic VoicePool (8 voices, steal oldest with a short fade)
   src/dsp.rs       shared helpers: decay coefficient, sample-rate check, noise
   src/kick.rs      kick drum voice + tests
@@ -112,7 +117,8 @@ web/
   src/audio.ts     creates the AudioContext, compiles the .wasm, loads the worklet
   src/worklet/     AudioWorkletProcessor that runs the engine on the audio thread
   src/messages.ts  message types + DRUM ids shared by the UI and the worklet
-  src/App.tsx      Solid UI: drum pads + Space/S/H keys
+  src/App.tsx      Solid UI: drum pads + Space/S/H keys, wires the transport
+  src/components/TransportBar.tsx   Play/Stop, BPM, metronome, step dots
 ```
 
 ## Contributing
