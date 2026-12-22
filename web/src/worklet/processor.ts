@@ -7,7 +7,7 @@ import { PROCESSOR_NAME, type FromWorklet, type ToWorklet } from "../messages";
 interface EngineExports {
   memory: WebAssembly.Memory;
   init(sampleRate: number): void;
-  trigger_kick(): void;
+  trigger(drum: number): void;
   render(): void;
   output_ptr(): number;
   block_size(): number;
@@ -28,7 +28,7 @@ class FeverProcessor extends AudioWorkletProcessor {
         this.load(message.module);
         break;
       case "trigger":
-        this.engine?.trigger_kick();
+        this.engine?.trigger(message.drum);
         break;
     }
   }

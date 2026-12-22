@@ -6,7 +6,22 @@ Each entry links to the issue it belongs to. Decisions and their reasons live in
 
 ## [Unreleased]
 
-### Added
+### Added — drum kit and voices ([#4](https://github.com/LuisMend12/Fever/issues/4))
+- **Snare** (key **S**) and **closed hi-hat** (key **H**), each with its own pad next to the kick (Space).
+- **Shared voice pool** (`engine/src/voice.rs`). Every drum implements a `Voice` trait (`set_sample_rate`, `trigger`, `next_sample`, `is_active`), and a generic `VoicePool<V, 8>` gives each drum **8 overlapping voices**. When all 8 are busy, the **oldest voice is stolen** and faded out over ~3 ms instead of cut, so fast hits don't click.
+- `engine/src/dsp.rs`: shared helpers (exponential decay coefficient, sample-rate check, xorshift white noise).
+- Snare = 180 Hz tone + noise burst (0.25 s). Hi-hat = noise through a 7 kHz one-pole high-pass (0.08 s).
+- 18 Rust tests: pool overlap, oldest-voice stealing, smooth fade on steal, the drum-number contract, and basic checks every drum must pass.
+
+### Changed
+- **Engine boundary:** `trigger_kick()` is replaced by **`trigger(drum)`**, with drum numbers `0` = kick, `1` = snare, `2` = hi-hat (`Drum` in `engine/src/lib.rs`, mirrored by `DRUM` in `web/src/messages.ts`). Unknown numbers are ignored.
+- The trigger message is now `{ type: "trigger", drum }`.
+- Drums are summed, scaled by a master gain of 0.6, and clamped to ±1.
+- Retriggering the kick no longer clicks: hits overlap instead of restarting.
+- Keyboard shortcuts with Ctrl, Alt or Cmd (for example Ctrl+S) no longer trigger drums.
+- **Build order changed to "beat first"** ([#12](https://github.com/LuisMend12/Fever/issues/12)): drums → transport → step sequencer, then the guitar and samples.
+
+### Added — first kick ([#2](https://github.com/LuisMend12/Fever/issues/2))
 - **First sound: a synthesized kick drum** ([#2](https://github.com/LuisMend12/Fever/issues/2)).
   Press **Space** or click the **Kick** pad. The first press starts audio, since browsers require a user gesture.
 - **Rust audio engine** in `engine/`, compiled with plain `cargo build --target wasm32-unknown-unknown` (no `wasm-bindgen`).
@@ -25,7 +40,7 @@ Each entry links to the issue it belongs to. Decisions and their reasons live in
 - Solid **1.9** rather than 2.0, because Solid 2.0's compiler preset is still a release candidate.
 
 ### Known issues
-- Retriggering the kick while it's still sounding restarts it instantly, which can click. Fade vs. overlapping hits is still to be decided ([#4](https://github.com/LuisMend12/Fever/issues/4)).
+- Many hits stacked at once can reach the ±1 clamp, which hard-clips. A proper limiter can come with the mixer ([#9](https://github.com/LuisMend12/Fever/issues/9)).
 - The `AudioContext` is never closed (fine for now, since the app never unmounts).
 - The worklet assumes the default 128-sample render block.
 
