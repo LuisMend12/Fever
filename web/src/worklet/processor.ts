@@ -8,6 +8,11 @@ interface EngineExports {
   memory: WebAssembly.Memory;
   init(sampleRate: number): void;
   trigger(drum: number): void;
+  play(): void;
+  stop(): void;
+  set_tempo(bpm: number): number;
+  set_metronome(on: number): void;
+  current_step(): number;
   render(): void;
   output_ptr(): number;
   block_size(): number;
@@ -16,6 +21,8 @@ interface EngineExports {
 class FeverProcessor extends AudioWorkletProcessor {
   private engine: EngineExports | null = null;
   private output: Float32Array | null = null;
+  /** Last step reported to the UI, so we only post when it changes. */
+  private reportedStep = -1;
 
   constructor() {
     super();
@@ -29,6 +36,18 @@ class FeverProcessor extends AudioWorkletProcessor {
         break;
       case "trigger":
         this.engine?.trigger(message.drum);
+        break;
+      case "play":
+        this.engine?.play();
+        break;
+      case "stop":
+        this.engine?.stop();
+        break;
+      case "tempo":
+        this.engine?.set_tempo(message.bpm);
+        break;
+      case "metronome":
+        this.engine?.set_metronome(message.on ? 1 : 0);
         break;
     }
   }
@@ -75,6 +94,13 @@ class FeverProcessor extends AudioWorkletProcessor {
       if (channel.length === this.output.length) {
         channel.set(this.output);
       }
+    }
+
+    // Tell the UI when the playing step changes (a few times per second, not every block).
+    const step = engine.current_step();
+    if (step !== this.reportedStep) {
+      this.reportedStep = step;
+      this.send({ type: "step", step });
     }
     return true;
   }

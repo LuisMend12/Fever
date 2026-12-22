@@ -3,20 +3,26 @@
 //! The JS ↔ Rust boundary is numbers only (no wasm-bindgen):
 //! - `init(sample_rate)` once, after the AudioWorklet instantiates the module
 //! - `trigger(drum)` when the UI sends a trigger message (see [`Drum`] for the numbers)
+//! - `play()`, `stop()`, `set_tempo(bpm)`, `set_metronome(on)` for the transport
 //! - `render()` on every `process()` call, which fills the output buffer
+//! - `current_step()` after each render, so JS can show the playing step (-1 when stopped)
 //! - `output_ptr()` once, so JS can view the buffer as a `Float32Array`
 
+mod click;
 mod dsp;
 mod hihat;
 mod kick;
 mod snare;
+mod transport;
 mod voice;
 
 use std::cell::UnsafeCell;
 
+use click::Click;
 use hihat::HiHat;
 use kick::Kick;
 use snare::Snare;
+use transport::{STEPS_PER_BEAT, Transport};
 use voice::VoicePool;
 
 /// Samples per render call. Matches the Web Audio render quantum.
@@ -50,6 +56,9 @@ struct Engine {
     kick: VoicePool<Kick, VOICES_PER_DRUM>,
     snare: VoicePool<Snare, VOICES_PER_DRUM>,
     hihat: VoicePool<HiHat, VOICES_PER_DRUM>,
+    transport: Transport,
+    click: Click,
+    metronome_on: bool,
     /// Mono output. JS copies it to both stereo channels.
     output: [f32; BLOCK_SIZE],
 }
@@ -60,6 +69,9 @@ impl Engine {
             kick: VoicePool::new(Kick::new()),
             snare: VoicePool::new(Snare::new()),
             hihat: VoicePool::new(HiHat::new()),
+            transport: Transport::new(),
+            click: Click::new(),
+            metronome_on: true,
             output: [0.0; BLOCK_SIZE],
         }
     }
@@ -68,6 +80,15 @@ impl Engine {
         self.kick.set_sample_rate(sample_rate);
         self.snare.set_sample_rate(sample_rate);
         self.hihat.set_sample_rate(sample_rate);
+        self.transport.set_sample_rate(sample_rate);
+        self.click.set_sample_rate(sample_rate);
+    }
+
+    /// Called for every step that starts. The step grid (#6) will trigger drums here.
+    fn on_step(&mut self, step: u32) {
+        if self.metronome_on && step.is_multiple_of(STEPS_PER_BEAT) {
+            self.click.trigger(step == 0);
+        }
     }
 
     fn trigger(&mut self, drum: Drum) {
@@ -79,9 +100,16 @@ impl Engine {
     }
 
     fn render(&mut self) {
-        for sample in self.output.iter_mut() {
-            let mix = self.kick.next_sample() + self.snare.next_sample() + self.hihat.next_sample();
-            *sample = (mix * MASTER_GAIN).clamp(-1.0, 1.0);
+        for index in 0..BLOCK_SIZE {
+            // The clock runs per sample, so a step can start anywhere inside the block.
+            if let Some(step) = self.transport.tick() {
+                self.on_step(step);
+            }
+            let mix = self.kick.next_sample()
+                + self.snare.next_sample()
+                + self.hihat.next_sample()
+                + self.click.next_sample();
+            self.output[index] = (mix * MASTER_GAIN).clamp(-1.0, 1.0);
         }
     }
 }
@@ -120,6 +148,39 @@ pub extern "C" fn trigger(drum: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn render() {
     engine().render();
+}
+
+/// Start playback from step 0 (does nothing if already playing).
+#[unsafe(no_mangle)]
+pub extern "C" fn play() {
+    engine().transport.play();
+}
+
+/// Stop playback and go back to step 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn stop() {
+    engine().transport.stop();
+}
+
+/// Set the tempo in BPM. Returns 1 if accepted, 0 if outside 40–300 (then nothing changes).
+#[unsafe(no_mangle)]
+pub extern "C" fn set_tempo(bpm: f32) -> u32 {
+    u32::from(engine().transport.set_tempo(bpm))
+}
+
+/// Metronome on (any non-zero value) or off (0).
+#[unsafe(no_mangle)]
+pub extern "C" fn set_metronome(on: u32) {
+    engine().metronome_on = on != 0;
+}
+
+/// The step currently playing (0–15), or -1 when stopped.
+#[unsafe(no_mangle)]
+pub extern "C" fn current_step() -> i32 {
+    engine()
+        .transport
+        .current_step()
+        .map_or(-1, |step| step as i32)
 }
 
 /// Byte offset of the output buffer inside WASM linear memory.
@@ -176,6 +237,37 @@ mod tests {
             let out = render_blocks(&mut engine, 8);
             assert!(out.iter().any(|s| s.abs() > 0.05), "{drum:?} was silent");
         }
+    }
+
+    #[test]
+    fn metronome_clicks_on_each_beat_while_playing() {
+        // 120 BPM at 48 kHz: one beat = 24000 samples.
+        let mut engine = ready_engine();
+        engine.transport.play();
+        let out = render_blocks(&mut engine, 24_000 * 2 / BLOCK_SIZE + 2);
+        let loud_near = |at: usize| out[at..at + 200].iter().any(|s| s.abs() > 0.05);
+        assert!(loud_near(0), "no click on beat 1");
+        assert!(loud_near(24_000), "no click on beat 2");
+        assert!(loud_near(48_000), "no click on beat 3");
+        assert!(
+            out[2_000..23_900].iter().all(|&s| s == 0.0),
+            "sound between beats"
+        );
+    }
+
+    #[test]
+    fn metronome_off_is_silent_while_playing() {
+        let mut engine = ready_engine();
+        engine.metronome_on = false;
+        engine.transport.play();
+        assert!(render_blocks(&mut engine, 400).iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn stopped_transport_makes_no_clicks() {
+        let mut engine = ready_engine();
+        assert!(render_blocks(&mut engine, 400).iter().all(|&s| s == 0.0));
+        assert_eq!(engine.transport.current_step(), None);
     }
 
     #[test]

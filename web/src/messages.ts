@@ -10,13 +10,27 @@ export const DRUM = {
 
 export type DrumId = (typeof DRUM)[keyof typeof DRUM];
 
+/** Tempo limits and default. Keep in sync with engine/src/transport.rs. */
+export const MIN_BPM = 40;
+export const MAX_BPM = 300;
+export const DEFAULT_BPM = 120;
+export const STEPS_PER_BAR = 16;
+export const STEPS_PER_BEAT = 4;
+
 /** Main thread → worklet. */
 export type ToWorklet =
   | { type: "load"; module: WebAssembly.Module }
-  | { type: "trigger"; drum: DrumId };
+  | { type: "trigger"; drum: DrumId }
+  | { type: "play" }
+  | { type: "stop" }
+  | { type: "tempo"; bpm: number }
+  | { type: "metronome"; on: boolean };
 
-/** Worklet → main thread. */
-export type FromWorklet = { type: "ready" } | { type: "error"; message: string };
+/** Worklet → main thread. `step` is the playing step (0–15), or -1 when stopped. */
+export type FromWorklet =
+  | { type: "ready" }
+  | { type: "error"; message: string }
+  | { type: "step"; step: number };
 
 /** Name the processor is registered under. */
 export const PROCESSOR_NAME = "fever-engine";

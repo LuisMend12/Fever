@@ -6,6 +6,15 @@ Each entry links to the issue it belongs to. Decisions and their reasons live in
 
 ## [Unreleased]
 
+### Added — transport and clock ([#5](https://github.com/LuisMend12/Fever/issues/5))
+- **Play / Stop button, BPM field (40–300, default 120), metronome toggle**, and a row of **16 step dots** that lights the playing step.
+- **Sample-accurate clock in Rust** (`engine/src/transport.rs`), running inside the AudioWorklet. It counts samples in `f64`, 4 steps per beat and 16 steps per bar, looping. A step starts on its exact sample, even in the middle of a 128-sample block, and the leftover fraction carries over so it never drifts. Stop resets to step 0. Changing tempo keeps the position **as a fraction of the current step** (94% through stays 94% through), so even a jump from 40 to 300 BPM moves on smoothly instead of firing a burst of steps (found in Codex review).
+- **Metronome click** (`engine/src/click.rs`): a short 1 kHz blip on every beat, 1.5 kHz on beat 1. On by default.
+- New exports: `play()`, `stop()`, `set_tempo(bpm)` (returns 1 if accepted), `set_metronome(on)`, `current_step()` (−1 when stopped).
+- New messages: `play`, `stop`, `tempo`, `metronome` to the worklet, and **`step`** back to the UI, sent only when the step changes.
+- If audio fails to start, the Play button goes back to "Play" instead of showing "Stop".
+- 37 Rust tests, including exact step positions (0, 6000, 12000… samples at 120 BPM / 48 kHz), no drift with fractional step lengths, and big tempo jumps in both directions.
+
 ### Added — drum kit and voices ([#4](https://github.com/LuisMend12/Fever/issues/4))
 - **Snare** (key **S**) and **closed hi-hat** (key **H**), each with its own pad next to the kick (Space).
 - **Shared voice pool** (`engine/src/voice.rs`). Every drum implements a `Voice` trait (`set_sample_rate`, `trigger`, `next_sample`, `is_active`), and a generic `VoicePool<V, 8>` gives each drum **8 overlapping voices**. When all 8 are busy, the **oldest voice is stolen** and faded out over ~3 ms instead of cut, so fast hits don't click.
