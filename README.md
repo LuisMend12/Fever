@@ -32,6 +32,8 @@ Features are built in this order. The first goal is a playable beat, so the drum
 | 8 | Mixer and effects | [#9](https://github.com/LuisMend12/Fever/issues/9) | |
 | 9 | Save / load projects | [#10](https://github.com/LuisMend12/Fever/issues/10) | |
 
+Step-sequencer extras, not yet scheduled: swing ([#17](https://github.com/LuisMend12/Fever/issues/17)), velocity per step ([#18](https://github.com/LuisMend12/Fever/issues/18)), add or remove instrument rows ([#16](https://github.com/LuisMend12/Fever/issues/16)).
+
 ## Architecture (planned)
 
 ```
@@ -129,6 +131,8 @@ web/
 4. Open a pull request that references the issue (for example `Closes #4`).
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:` ...).
+
+Useful references (Web Audio, Rust/WASM, DSP, samples, workflow inspiration) are collected in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Samples and licensing
 
