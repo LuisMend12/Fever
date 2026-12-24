@@ -1,7 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { startAudioEngine, type AudioEngine } from "./audio";
+import { StepGrid } from "./components/StepGrid";
 import { TransportBar } from "./components/TransportBar";
 import { DEFAULT_BPM, DRUM, type DrumId } from "./messages";
+import { emptyPattern, onCells, withCell } from "./pattern";
 
 type Status = "idle" | "starting" | "ready" | "error";
 
@@ -29,6 +31,8 @@ export function App() {
   const [bpm, setBpm] = createSignal(DEFAULT_BPM);
   const [metronome, setMetronome] = createSignal(true);
   const [currentStep, setCurrentStep] = createSignal(-1);
+  /** The UI owns the pattern; the engine gets a copy, one changed cell at a time. */
+  const [pattern, setPattern] = createSignal(emptyPattern());
 
   // Started on the first key press or click, then reused.
   let engine: Promise<AudioEngine> | null = null;
@@ -45,6 +49,9 @@ export function App() {
           // Send settings the user may have changed before audio started.
           started.setTempo(bpm());
           started.setMetronome(metronome());
+          for (const { drum, step } of onCells(pattern())) {
+            started.setCell(drum, step, true);
+          }
           started.onStep(setCurrentStep);
           setStatus("ready");
           return started;
@@ -100,9 +107,20 @@ export function App() {
     engine?.then((started) => started.setMetronome(on), () => {});
   };
 
+  const toggleCell = (drum: DrumId, step: number) => {
+    const on = !pattern()[drum][step];
+    setPattern((current) => withCell(current, drum, step, on));
+    // Before audio starts there is no engine yet; startup sends every on cell.
+    engine?.then((started) => started.setCell(drum, step, on), () => {});
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     // Leave browser shortcuts like Ctrl+S alone, and ignore key auto-repeat.
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    // A focused grid cell or form field uses Space/S/H itself (toggle, checkbox, typing).
+    if (event.target instanceof Element && event.target.closest(".cell, input")) {
       return;
     }
     const pad = PADS.find((p) => p.keyCode === event.code);
@@ -136,6 +154,13 @@ export function App() {
         onTogglePlay={togglePlay}
         onBpmChange={changeBpm}
         onMetronomeChange={changeMetronome}
+      />
+
+      <StepGrid
+        rows={PADS}
+        pattern={pattern()}
+        currentStep={currentStep()}
+        onToggle={toggleCell}
       />
 
       <section class="pads" aria-label="Drum pads">

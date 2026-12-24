@@ -16,6 +16,8 @@ export interface AudioEngine {
   /** Ignored by the engine outside MIN_BPM–MAX_BPM. */
   setTempo(bpm: number): void;
   setMetronome(on: boolean): void;
+  /** Turn one step-grid cell on or off. Takes effect live; the playing step sounds next time around. */
+  setCell(drum: DrumId, step: number, on: boolean): void;
   /** Called with the playing step (0–15) whenever it changes, or -1 when stopped. */
   onStep(listener: (step: number) => void): void;
 }
@@ -61,6 +63,7 @@ export async function startAudioEngine(): Promise<AudioEngine> {
       stop: () => send({ type: "stop" }),
       setTempo: (bpm) => send({ type: "tempo", bpm }),
       setMetronome: (on) => send({ type: "metronome", on }),
+      setCell: (drum, step, on) => send({ type: "cell", drum, step, on }),
       onStep: (listener) => {
         stepListener = listener;
       },
