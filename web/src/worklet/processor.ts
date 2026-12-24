@@ -12,11 +12,16 @@ interface EngineExports {
   stop(): void;
   set_tempo(bpm: number): number;
   set_metronome(on: number): void;
-  set_cell(drum: number, step: number, on: number): number;
+  set_cell(drum: number, step: number, velocity: number): number;
   current_step(): number;
   render(): void;
   output_ptr(): number;
   block_size(): number;
+}
+
+/** A non-negative integer that fits the engine's u32 parameters (the engine checks ranges). */
+function isWholeNumber(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
 }
 
 class FeverProcessor extends AudioWorkletProcessor {
@@ -51,7 +56,10 @@ class FeverProcessor extends AudioWorkletProcessor {
         this.engine?.set_metronome(message.on ? 1 : 0);
         break;
       case "cell":
-        this.engine?.set_cell(message.drum, message.step, message.on ? 1 : 0);
+        // WASM would silently turn NaN into 0 and drop fractions, so only pass whole numbers.
+        if ([message.drum, message.step, message.velocity].every(isWholeNumber)) {
+          this.engine?.set_cell(message.drum, message.step, message.velocity);
+        }
         break;
     }
   }

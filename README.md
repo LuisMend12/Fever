@@ -70,6 +70,8 @@ The transport bar has **Play/Stop**, a **BPM** field (40–300), a **metronome**
 
 Below it is the **step grid**: one row per drum, 16 steps per bar. Click a cell (or focus it and press **Enter** or **Space**) to turn it on or off, then press **Play** to loop the beat. You can edit cells before audio starts or while it plays. A cell turned on for the step that is playing right now sounds the next time around.
 
+Each on cell has a **velocity** (how hard it hits, 1–127, shown as a fill from the bottom). A click turns a cell on at 100. **Drag up or down** on an on cell to change it, or focus it and press **Arrow Up/Down** (±8). Loudness follows a curve, `(velocity / 127)²`, so 64 is about a quarter of full volume. Keys and pads always play at full strength.
+
 ### Prerequisites
 
 - [Rust](https://www.rust-lang.org/tools/install) (stable), plus the WebAssembly target:
@@ -107,7 +109,7 @@ The first key press or pad click starts audio. Browsers don't allow sound before
 engine/            Rust audio engine (compiled to WebAssembly)
   src/lib.rs       exports (init, trigger, play, stop, set_tempo, set_metronome, set_cell,
                    current_step, render, output_ptr, block_size), drum ids, mixing
-  src/pattern.rs   engine's copy of the step grid (3 drums x 16 steps)
+  src/pattern.rs   engine's copy of the step grid (3 drums x 16 steps, velocity 0-127) + loudness curve
   src/transport.rs sample-accurate step clock (play/stop/tempo, 16 steps per bar)
   src/click.rs     metronome click
   src/voice.rs     Voice trait + generic VoicePool (8 voices, steal oldest with a short fade)
@@ -120,10 +122,10 @@ web/
   src/audio.ts     creates the AudioContext, compiles the .wasm, loads the worklet
   src/worklet/     AudioWorkletProcessor that runs the engine on the audio thread
   src/messages.ts  message types + DRUM ids shared by the UI and the worklet
-  src/pattern.ts   the UI's pattern (owned by the UI, immutable updates)
+  src/pattern.ts   the UI's pattern of velocities (owned by the UI, immutable updates)
   src/App.tsx      Solid UI: drum pads + Space/S/H keys, wires the transport
   src/components/TransportBar.tsx   Play/Stop, BPM, metronome, step dots
-  src/components/StepGrid.tsx       the 3 x 16 step-sequencer grid
+  src/components/StepGrid.tsx       the 3 x 16 step-sequencer grid (click, drag for velocity)
 ```
 
 ## Contributing

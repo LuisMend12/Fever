@@ -6,6 +6,14 @@ Each entry links to the issue it belongs to. Decisions and their reasons live in
 
 ## [Unreleased]
 
+### Added — velocity per step ([#18](https://github.com/LuisMend12/Fever/issues/18))
+- Each step-grid cell is a **MIDI-style velocity**: 0 = off, 1–127 = on at that strength. A click turns a cell on at **100**. **Drag up/down** on an on cell (about 1 per pixel) or press **Arrow Up/Down** (±8) to change it. The level shows as a fill from the bottom, and the cell's label says the number.
+- **Loudness curve** `(velocity / 127)²` (`velocity_gain` in `engine/src/pattern.rs`), so 64 is about a quarter of full amplitude, which sounds closer to "half" than a straight line would.
+- `VoicePool::trigger(gain)` scales each voice by its own hit gain. A stolen voice keeps its gain while it fades out. The drum voices themselves didn't change.
+- `set_cell(drum, step, velocity)` and the `cell` message now carry a velocity instead of on/off. Values above 127 are rejected. Keys and pads still play at full strength.
+- Codex review fixes: a cancelled drag no longer swallows the next click (suppression is tied to the dragged cell, set only on a real pointerup); a second finger is ignored while dragging; the worklet only passes whole numbers to `set_cell` (WASM would turn NaN into 0 and change the wrong cell).
+- 51 Rust tests, including velocity 127 sounding sample-for-sample like a live hit and velocity 64 being exactly the curve's fraction of it.
+
 ### Added — step sequencer ([#6](https://github.com/LuisMend12/Fever/issues/6))
 - **Step grid** (`web/src/components/StepGrid.tsx`): one row each for kick, snare and hi-hat, 16 steps per bar, with beat groups and the playing column highlighted. Click a cell, or focus it and press Enter or Space, to toggle it (the drum keys are ignored while a cell or input has focus). **This is Fever's first playable beat.**
 - **The UI owns the pattern** (`web/src/pattern.ts`, immutable updates). The engine keeps a copy (`engine/src/pattern.rs`) and fires each step's drums on the step's **exact sample** inside `on_step`.

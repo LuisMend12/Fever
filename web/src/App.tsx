@@ -2,8 +2,8 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { startAudioEngine, type AudioEngine } from "./audio";
 import { StepGrid } from "./components/StepGrid";
 import { TransportBar } from "./components/TransportBar";
-import { DEFAULT_BPM, DRUM, type DrumId } from "./messages";
-import { emptyPattern, onCells, withCell } from "./pattern";
+import { DEFAULT_BPM, DEFAULT_VELOCITY, DRUM, type DrumId } from "./messages";
+import { clampVelocity, emptyPattern, onCells, withCell } from "./pattern";
 
 type Status = "idle" | "starting" | "ready" | "error";
 
@@ -49,8 +49,8 @@ export function App() {
           // Send settings the user may have changed before audio started.
           started.setTempo(bpm());
           started.setMetronome(metronome());
-          for (const { drum, step } of onCells(pattern())) {
-            started.setCell(drum, step, true);
+          for (const { drum, step, velocity } of onCells(pattern())) {
+            started.setCell(drum, step, velocity);
           }
           started.onStep(setCurrentStep);
           setStatus("ready");
@@ -107,11 +107,20 @@ export function App() {
     engine?.then((started) => started.setMetronome(on), () => {});
   };
 
-  const toggleCell = (drum: DrumId, step: number) => {
-    const on = !pattern()[drum][step];
-    setPattern((current) => withCell(current, drum, step, on));
+  /** Sets one cell in the UI pattern and sends it to the engine, if it actually changed. */
+  const setCellVelocity = (drum: DrumId, step: number, velocity: number) => {
+    const next = clampVelocity(velocity);
+    if (pattern()[drum][step] === next) {
+      return; // Dragging sends a message only when the value changes.
+    }
+    setPattern((current) => withCell(current, drum, step, next));
     // Before audio starts there is no engine yet; startup sends every on cell.
-    engine?.then((started) => started.setCell(drum, step, on), () => {});
+    engine?.then((started) => started.setCell(drum, step, next), () => {});
+  };
+
+  /** Click: off ↔ on at the default velocity. */
+  const toggleCell = (drum: DrumId, step: number) => {
+    setCellVelocity(drum, step, pattern()[drum][step] > 0 ? 0 : DEFAULT_VELOCITY);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -161,6 +170,7 @@ export function App() {
         pattern={pattern()}
         currentStep={currentStep()}
         onToggle={toggleCell}
+        onVelocityChange={setCellVelocity}
       />
 
       <section class="pads" aria-label="Drum pads">
