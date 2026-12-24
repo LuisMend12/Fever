@@ -4,7 +4,7 @@
 //! - `init(sample_rate)` once, after the AudioWorklet instantiates the module
 //! - `trigger(drum)` when the UI sends a trigger message (see [`Drum`] for the numbers)
 //! - `play()`, `stop()`, `set_tempo(bpm)`, `set_metronome(on)` for the transport
-//! - `set_cell(drum, step, on)` when a step-grid cell changes
+//! - `set_cell(drum, step, velocity)` when a step-grid cell changes (0 = off, 1–127 = on)
 //! - `render()` on every `process()` call, which fills the output buffer
 //! - `current_step()` after each render, so JS can show the playing step (-1 when stopped)
 //! - `output_ptr()` once, so JS can view the buffer as a `Float32Array`
@@ -23,7 +23,7 @@ use std::cell::UnsafeCell;
 use click::Click;
 use hihat::HiHat;
 use kick::Kick;
-use pattern::Pattern;
+use pattern::{Pattern, velocity_gain};
 use snare::Snare;
 use transport::{STEPS_PER_BEAT, Transport};
 use voice::VoicePool;
@@ -34,6 +34,8 @@ pub const BLOCK_SIZE: usize = 128;
 const VOICES_PER_DRUM: usize = 8;
 /// Scales the summed drums down so stacked hits rarely reach the ±1 limit.
 const MASTER_GAIN: f32 = 0.6;
+/// Hit gain for live keys and pads, which can't sense how hard you press.
+const FULL_GAIN: f32 = 1.0;
 
 /// The drum numbers JS sends to `trigger`. Keep in sync with `DRUM` in web/src/messages.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,8 +97,9 @@ impl Engine {
     /// Called on the exact sample each step starts: plays that step's drums and the click.
     fn on_step(&mut self, step: u32) {
         for drum in Drum::ALL {
-            if self.pattern.is_on(drum, step) {
-                self.trigger(drum);
+            let velocity = self.pattern.velocity(drum, step);
+            if velocity > 0 {
+                self.trigger(drum, velocity_gain(velocity));
             }
         }
         if self.metronome_on && step.is_multiple_of(STEPS_PER_BEAT) {
@@ -105,15 +108,16 @@ impl Engine {
     }
 
     /// Validates the raw numbers from JS, then sets one pattern cell.
-    fn set_cell(&mut self, drum: u32, step: u32, on: bool) -> bool {
-        Drum::from_id(drum).is_some_and(|drum| self.pattern.set(drum, step, on))
+    fn set_cell(&mut self, drum: u32, step: u32, velocity: u32) -> bool {
+        Drum::from_id(drum).is_some_and(|drum| self.pattern.set(drum, step, velocity))
     }
 
-    fn trigger(&mut self, drum: Drum) {
+    /// Play one hit at `gain` (0.0–1.0; see `velocity_gain`).
+    fn trigger(&mut self, drum: Drum, gain: f32) {
         match drum {
-            Drum::Kick => self.kick.trigger(),
-            Drum::Snare => self.snare.trigger(),
-            Drum::HiHat => self.hihat.trigger(),
+            Drum::Kick => self.kick.trigger(gain),
+            Drum::Snare => self.snare.trigger(gain),
+            Drum::HiHat => self.hihat.trigger(gain),
         }
     }
 
@@ -155,11 +159,11 @@ pub extern "C" fn init(sample_rate: f32) {
     engine().set_sample_rate(sample_rate);
 }
 
-/// Play one hit of a drum. Unknown drum numbers are ignored.
+/// Play one hit of a drum at full strength (keys and pads). Unknown drum numbers are ignored.
 #[unsafe(no_mangle)]
 pub extern "C" fn trigger(drum: u32) {
     if let Some(drum) = Drum::from_id(drum) {
-        engine().trigger(drum);
+        engine().trigger(drum, FULL_GAIN);
     }
 }
 
@@ -192,12 +196,12 @@ pub extern "C" fn set_metronome(on: u32) {
     engine().metronome_on = on != 0;
 }
 
-/// Turn one step-grid cell on (any non-zero `on`) or off. Returns 1 if accepted, 0 if the
-/// drum or step is out of range (then nothing changes). Works live while playing; a cell
-/// turned on for the step already playing sounds the next time around.
+/// Set one step-grid cell's velocity: 0 = off, 1–127 = on at that strength. Returns 1 if
+/// accepted, 0 if the drum, step or velocity is out of range (then nothing changes). Works
+/// live while playing; a cell turned on for the step already playing sounds next time around.
 #[unsafe(no_mangle)]
-pub extern "C" fn set_cell(drum: u32, step: u32, on: u32) -> u32 {
-    u32::from(engine().set_cell(drum, step, on != 0))
+pub extern "C" fn set_cell(drum: u32, step: u32, velocity: u32) -> u32 {
+    u32::from(engine().set_cell(drum, step, velocity))
 }
 
 /// The step currently playing (0–15), or -1 when stopped.
@@ -259,7 +263,7 @@ mod tests {
     fn each_drum_makes_sound() {
         for drum in [Drum::Kick, Drum::Snare, Drum::HiHat] {
             let mut engine = ready_engine();
-            engine.trigger(drum);
+            engine.trigger(drum, FULL_GAIN);
             let out = render_blocks(&mut engine, 8);
             assert!(out.iter().any(|s| s.abs() > 0.05), "{drum:?} was silent");
         }
@@ -325,7 +329,7 @@ mod tests {
         // which is in the middle of a 128-sample block.
         for drum in Drum::ALL {
             let mut engine = playing_engine_without_click();
-            assert!(engine.pattern.set(drum, 3, true));
+            assert!(engine.pattern.set(drum, 3, 127));
             let out = render_blocks(&mut engine, 20_000 / BLOCK_SIZE);
             assert_hit_starts_at(&out, 18_000, &format!("{drum:?}"));
         }
@@ -340,8 +344,8 @@ mod tests {
     #[test]
     fn cell_turned_off_stops_playing() {
         let mut engine = playing_engine_without_click();
-        engine.pattern.set(Drum::Kick, 1, true);
-        engine.pattern.set(Drum::Kick, 1, false);
+        engine.pattern.set(Drum::Kick, 1, 100);
+        engine.pattern.set(Drum::Kick, 1, 0);
         assert!(render_blocks(&mut engine, 400).iter().all(|&s| s == 0.0));
     }
 
@@ -349,7 +353,7 @@ mod tests {
     fn cell_set_for_the_playing_step_sounds_next_time_around() {
         let mut engine = playing_engine_without_click();
         render_blocks(&mut engine, 1); // step 0 has started
-        assert!(engine.pattern.set(Drum::Kick, 0, true));
+        assert!(engine.pattern.set(Drum::Kick, 0, 100));
         // The rest of this bar stays silent...
         let bar = 6000 * 16;
         let rest = render_blocks(&mut engine, bar / BLOCK_SIZE - 1);
@@ -362,15 +366,59 @@ mod tests {
         assert_hit_starts_at(&next, 0, "next bar");
     }
 
+    /// Output of `drum` on step 0 at `velocity`, versus a live full-strength hit at sample 0.
+    fn step_hit_and_live_hit(drum: Drum, velocity: u32) -> (Vec<f32>, Vec<f32>) {
+        let mut stepped = playing_engine_without_click();
+        assert!(stepped.pattern.set(drum, 0, velocity));
+        let mut live = ready_engine();
+        live.trigger(drum, FULL_GAIN);
+        (
+            render_blocks(&mut stepped, 40),
+            render_blocks(&mut live, 40),
+        )
+    }
+
+    #[test]
+    fn velocity_127_sounds_exactly_like_a_live_hit() {
+        for drum in Drum::ALL {
+            let (stepped, live) = step_hit_and_live_hit(drum, 127);
+            assert_eq!(stepped, live, "{drum:?}");
+        }
+    }
+
+    #[test]
+    fn lower_velocity_scales_the_hit_by_the_curve() {
+        for drum in Drum::ALL {
+            let (stepped, live) = step_hit_and_live_hit(drum, 64);
+            let gain = velocity_gain(64);
+            for (index, (&soft, &full)) in stepped.iter().zip(&live).enumerate() {
+                assert!(
+                    (soft - full * gain).abs() < 1e-6,
+                    "{drum:?} sample {index}: {soft} vs {}",
+                    full * gain
+                );
+            }
+            assert!(
+                peak_of(&stepped) < peak_of(&live) * 0.3,
+                "{drum:?} not quieter"
+            );
+        }
+    }
+
+    fn peak_of(samples: &[f32]) -> f32 {
+        samples.iter().fold(0.0, |max, s| max.max(s.abs()))
+    }
+
     #[test]
     fn set_cell_validates_raw_input() {
         // Uses a local engine, not the global one, because tests run on parallel threads.
         let mut engine = ready_engine();
-        assert!(engine.set_cell(2, 15, true));
-        assert!(engine.pattern.is_on(Drum::HiHat, 15));
-        assert!(engine.set_cell(2, 15, false));
-        assert!(!engine.set_cell(3, 0, true), "unknown drum");
-        assert!(!engine.set_cell(0, 16, true), "step out of range");
+        assert!(engine.set_cell(2, 15, 90));
+        assert_eq!(engine.pattern.velocity(Drum::HiHat, 15), 90);
+        assert!(engine.set_cell(2, 15, 0));
+        assert!(!engine.set_cell(3, 0, 100), "unknown drum");
+        assert!(!engine.set_cell(0, 16, 100), "step out of range");
+        assert!(!engine.set_cell(0, 0, 128), "velocity out of range");
         assert_eq!(engine.pattern, Pattern::new());
     }
 
@@ -378,9 +426,9 @@ mod tests {
     fn many_stacked_hits_stay_within_unit_range() {
         let mut engine = ready_engine();
         for _ in 0..VOICES_PER_DRUM * 2 {
-            engine.trigger(Drum::Kick);
-            engine.trigger(Drum::Snare);
-            engine.trigger(Drum::HiHat);
+            engine.trigger(Drum::Kick, FULL_GAIN);
+            engine.trigger(Drum::Snare, FULL_GAIN);
+            engine.trigger(Drum::HiHat, FULL_GAIN);
         }
         let out = render_blocks(&mut engine, 40);
         assert!(out.iter().all(|s| s.abs() <= 1.0));

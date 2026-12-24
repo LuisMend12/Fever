@@ -223,7 +223,11 @@ header h1 {
 }
 
 .cell.on {
-  background: var(--accent);
+  /* Velocity shows as a fill from the bottom over a dim "on" base, so soft steps still read as on. */
+  --on-base: #5c2a1d;
+  background: linear-gradient(to top, var(--accent) calc(var(--velocity, 1) * 100%), var(--on-base) 0);
+  cursor: ns-resize; /* drag up/down to change velocity */
+  touch-action: none; /* let touch drags change velocity instead of scrolling */
 }
 
 /* The playing column: lighten off cells, flash on cells. */
@@ -232,6 +236,6 @@ header h1 {
 }
 
 .cell.on.current {
-  background: var(--accent-hit);
+  background: linear-gradient(to top, var(--accent-hit) calc(var(--velocity, 1) * 100%), var(--on-base) 0);
   transform: scale(1.08);
 }
